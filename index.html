@@ -180,6 +180,32 @@
     </div>
   </div>
 
+  <div class="overlay" id="backup-overlay" hidden>
+    <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+      <h3 id="backup-title">انتخاب محتوای بکاپ</h3>
+      <p class="muted">همه‌چیز را یک‌جا بگیر، یا فقط بخش‌هایی را که می‌خواهی نگه داری/به اشتراک بگذاری. موارد تیک‌نخورده اصلاً داخل فایل قرار نمی‌گیرند.</p>
+      <div class="backup-options">
+        <label class="backup-option">
+          <input type="checkbox" data-backup="plan" checked>
+          <span><strong>برنامه تمرینی</strong><small>روزها، حرکات و ست/تکرار هدف</small></span>
+        </label>
+        <label class="backup-option">
+          <input type="checkbox" data-backup="nutrition" checked>
+          <span><strong>برنامه تغذیه</strong><small>وعده‌ها و مواد غذایی</small></span>
+        </label>
+        <label class="backup-option">
+          <input type="checkbox" data-backup="logs" checked>
+          <span><strong>ثبت تمرین‌ها</strong><small>وزنه و تکرار واقعی هفته‌ها + یادداشت روزها</small></span>
+        </label>
+      </div>
+      <p class="backup-hint">برای اشتراک‌گذاری برنامه با کسی، فقط «برنامه تمرینی» (یا همراه تغذیه) را تیک بزن.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="backup-download">دانلود بکاپ</button>
+        <button type="button" class="btn btn-ghost" id="backup-cancel">انصراف</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status"></div>
 
   <script src="app.js"></script>

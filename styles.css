@@ -1085,6 +1085,50 @@ input[type="number"] {
   margin-top: 18px;
 }
 
+.backup-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.backup-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+  cursor: pointer;
+}
+
+.backup-option input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.backup-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+
+.backup-option small {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.backup-hint {
+  margin-top: 10px;
+  font-size: 0.72rem;
+  color: var(--tip);
+}
+
 .toast {
   position: fixed;
   bottom: 22px;

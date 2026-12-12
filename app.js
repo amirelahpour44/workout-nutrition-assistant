@@ -1547,14 +1547,46 @@ var ACTIONS = {
   }
 };
 
-function downloadBackup() {
+var BACKUP_SECTIONS = {
+  plan: { key: KEYS.plan, label: 'برنامه تمرینی', slug: 'plan' },
+  nutrition: { key: KEYS.nutrition, label: 'برنامه تغذیه', slug: 'nutrition' },
+  logs: { key: KEYS.logs, label: 'ثبت تمرین‌ها', slug: 'logs' }
+};
+
+function openBackupDialog() {
+  $all('#backup-overlay input[data-backup]').forEach(function (box) {
+    box.checked = true;
+  });
+  $('#backup-overlay').hidden = false;
+  $('#backup-download').focus();
+}
+
+function closeBackupDialog() {
+  $('#backup-overlay').hidden = true;
+}
+
+function selectedBackupSections() {
+  return $all('#backup-overlay input[data-backup]').filter(function (box) {
+    return box.checked;
+  }).map(function (box) {
+    return box.dataset.backup;
+  });
+}
+
+function downloadBackup(sections) {
   flushPendingLogsSave();
+  if (!sections || !sections.length) {
+    showToast('حداقل یک بخش را برای بکاپ انتخاب کنید.', 'error');
+    return;
+  }
   var data = {};
-  [KEYS.plan, KEYS.logs, KEYS.nutrition].forEach(function (key) {
-    var raw = localStorage.getItem(key);
+  sections.forEach(function (name) {
+    var section = BACKUP_SECTIONS[name];
+    if (!section) return;
+    var raw = localStorage.getItem(section.key);
     if (raw == null) return;
     try {
-      data[key] = JSON.parse(raw);
+      data[section.key] = JSON.parse(raw);
     } catch (err) {
       /* skip */
     }
@@ -1563,6 +1595,7 @@ function downloadBackup() {
     app: BACKUP_APP_ID,
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
+    sections: sections.slice(),
     data: data
   };
   var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -1570,8 +1603,13 @@ function downloadBackup() {
   var a = document.createElement('a');
   var now = new Date();
   var stamp = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  var slug = sections.length === Object.keys(BACKUP_SECTIONS).length
+    ? 'full'
+    : sections.map(function (name) {
+      return BACKUP_SECTIONS[name] ? BACKUP_SECTIONS[name].slug : name;
+    }).join('-');
   a.href = url;
-  a.download = 'workout-nutrition-backup-' + stamp + '.json';
+  a.download = 'workout-nutrition-backup-' + slug + '-' + stamp + '.json';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -1614,9 +1652,13 @@ function restoreBackup(file) {
       return;
     }
     var when = payload.exportedAt ? new Date(payload.exportedAt).toLocaleDateString('fa-IR') : 'نامشخص';
+    var included = [];
+    if (valid[KEYS.plan]) included.push(BACKUP_SECTIONS.plan.label);
+    if (valid[KEYS.nutrition]) included.push(BACKUP_SECTIONS.nutrition.label);
+    if (valid[KEYS.logs]) included.push(BACKUP_SECTIONS.logs.label);
     askConfirm({
       title: 'بازگردانی اطلاعات',
-      message: 'اطلاعات فعلی با محتوای پشتیبان (تاریخ تهیه: ' + when + ') جایگزین می‌شود. مطمئن هستید؟',
+      message: 'این فایل شامل «' + included.join('» و «') + '» است (تاریخ تهیه: ' + when + '). فقط همین بخش‌ها با نسخه پشتیبان جایگزین می‌شوند و بقیه اطلاعات فعلی شما دست‌نخورده می‌ماند. ادامه می‌دهید؟',
       okLabel: 'بازگردانی',
       onOk: function () {
         Object.keys(valid).forEach(function (key) {
@@ -1813,7 +1855,20 @@ function bindEvents() {
     renderTracker();
   });
 
-  $('#btn-download-backup').addEventListener('click', downloadBackup);
+  $('#btn-download-backup').addEventListener('click', openBackupDialog);
+  $('#backup-download').addEventListener('click', function () {
+    var sections = selectedBackupSections();
+    if (!sections.length) {
+      showToast('حداقل یک بخش را برای بکاپ انتخاب کنید.', 'error');
+      return;
+    }
+    downloadBackup(sections);
+    closeBackupDialog();
+  });
+  $('#backup-cancel').addEventListener('click', closeBackupDialog);
+  $('#backup-overlay').addEventListener('click', function (event) {
+    if (event.target === this) closeBackupDialog();
+  });
   $('#btn-app-update').addEventListener('click', requestAppUpdate);
   $('#btn-restore-backup').addEventListener('click', function () {
     $('#restore-file').click();
@@ -1834,7 +1889,9 @@ function bindEvents() {
     if (event.target === this) closeConfirm();
   });
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && !$('#confirm-overlay').hidden) closeConfirm();
+    if (event.key !== 'Escape') return;
+    if (!$('#confirm-overlay').hidden) closeConfirm();
+    else if (!$('#backup-overlay').hidden) closeBackupDialog();
   });
 
   window.addEventListener('beforeunload', flushPendingLogsSave);
