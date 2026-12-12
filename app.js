@@ -90,7 +90,8 @@ function icon(name, cls) {
     utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
     trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
     copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
-    layers: '<path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>'
+    layers: '<path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
   };
   return '<svg class="' + (cls || 'ic') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
 }
@@ -142,7 +143,7 @@ function loadSection(key, validator, seedFactory) {
 }
 
 function makeExercise(name, sets, reps, note) {
-  return { id: uid(), name: name, sets: sets, reps: reps, note: note || '' };
+  return { id: uid(), name: name, sets: sets, reps: reps, note: note || '', rest: 0 };
 }
 
 function makeSeedPlan() {
@@ -576,6 +577,54 @@ function targetsText(targets) {
   return tokens.join('/');
 }
 
+var MAX_REST_SECONDS = 3600;
+
+function parseRestText(text) {
+  var raw = enNum(String(text == null ? '' : text)).trim().toLowerCase();
+  if (!raw) return 0;
+  var mmss = raw.match(/^(\d{1,3})\s*[:：]\s*(\d{1,2})$/);
+  if (mmss) {
+    var seconds = parseInt(mmss[2], 10);
+    if (seconds > 59) return null;
+    var total = parseInt(mmss[1], 10) * 60 + seconds;
+    return total <= MAX_REST_SECONDS ? total : null;
+  }
+  var minutes = raw.match(/^(\d{1,2}(?:\.\d{1,2})?)\s*(?:دقیقه|دقیقە|min|m)$/);
+  if (minutes) {
+    var totalMin = Math.round(parseFloat(minutes[1]) * 60);
+    return totalMin <= MAX_REST_SECONDS ? totalMin : null;
+  }
+  var secondsOnly = raw.match(/^(\d{1,4})\s*(?:ثانیه|ثانیە|sec|s|")$/);
+  if (secondsOnly) {
+    var totalSec = parseInt(secondsOnly[1], 10);
+    return totalSec <= MAX_REST_SECONDS ? totalSec : null;
+  }
+  if (/^\d{1,4}$/.test(raw)) {
+    var plain = parseInt(raw, 10);
+    return plain <= MAX_REST_SECONDS ? plain : null;
+  }
+  return null;
+}
+
+function restText(seconds) {
+  var sec = Math.round(num(seconds) || 0);
+  if (sec <= 0) return '';
+  var minutes = Math.floor(sec / 60);
+  var rest = sec % 60;
+  if (!minutes) return String(rest);
+  return minutes + ':' + (rest < 10 ? '0' + rest : String(rest));
+}
+
+function formatRest(seconds) {
+  var sec = Math.round(num(seconds) || 0);
+  if (sec <= 0) return '';
+  var minutes = Math.floor(sec / 60);
+  var rest = sec % 60;
+  if (!minutes) return faNum(rest) + ' ثانیه';
+  if (!rest) return faNum(minutes) + ' دقیقه';
+  return faNum(minutes) + ' دقیقه و ' + faNum(rest) + ' ثانیه';
+}
+
 function getPersonalRecord(exId, field, upToWeekKey, skipCurrentWeek) {
   var best = null;
   Object.keys(state.logs).forEach(function (weekKey) {
@@ -715,12 +764,16 @@ function buildExerciseViewHtml(dayId, ex, index, color) {
   var note = ex.note
     ? '<span class="ex-note">' + icon('bulb') + esc(ex.note) + '</span>'
     : '';
+  var rest = ex.rest
+    ? '<span class="ex-meta ex-rest">' + icon('clock') + 'استراحت: ' + esc(formatRest(ex.rest)) + '</span>'
+    : '';
   return (
     '<li class="exercise-row" data-id="' + esc(ex.id) + '">' +
       '<span class="ex-index">' + faNum(index + 1) + '</span>' +
       '<div class="ex-main">' +
         '<strong>' + esc(ex.name) + '</strong>' +
         '<span class="ex-meta">' + (ex.targets && ex.targets.length ? 'هدف: ' + esc(formatSetsSummary(ex.targets)) : faNum(ex.sets) + ' ست × ' + faNum(ex.reps) + ' تکرار') + '</span>' +
+        rest +
         note +
       '</div>' +
       '<div class="row-actions">' +
@@ -740,6 +793,7 @@ function buildExerciseEditHtml(dayId, ex) {
         '<label class="field span-all">نام تمرین<input type="text" data-field="name" value="' + esc(ex.name) + '" maxlength="120"></label>' +
         '<label class="field">تعداد ست هدف<input type="number" min="1" step="1" inputmode="numeric" data-field="sets" value="' + esc(val(ex.sets)) + '"></label>' +
         '<label class="field">تعداد تکرار هدف<input type="number" min="1" step="1" inputmode="numeric" data-field="reps" value="' + esc(val(ex.reps)) + '"></label>' +
+        '<label class="field">استراحت بین ست (اختیاری)<input type="text" dir="ltr" data-field="rest" value="' + esc(restText(ex.rest)) + '" maxlength="12" placeholder="مثلاً 90 یا 2:30"></label>' +
         '<label class="field span-all">هدف ست‌به‌ست (اختیاری — خالی = یکنواخت)' +
           '<input type="text" dir="ltr" data-field="targets" value="' + esc(targetsText(ex.targets)) + '" maxlength="60" placeholder="مثلاً 8/8/6 یا 2×8@40/1×6@45">' +
         '</label>' +
@@ -898,6 +952,9 @@ function buildTrackRowHtml(weekKey, prevWeekKey, ex) {
   var renamedHint = rec.name && ex.name && rec.name.trim() !== ex.name.trim()
     ? 'نام فعلی در برنامه: ' + ex.name
     : '';
+  var restHint = ex.rest
+    ? '<span class="prev-hint">' + icon('clock') + ' استراحت بین ست: ' + esc(formatRest(ex.rest)) + '</span>'
+    : '';
   var chip = sets.length
     ? '<span class="sets-chip">' + icon('layers') + esc(formatSetsSummary(sets)) + '</span>'
     : '<span class="sets-chip is-target">' + icon('layers') + 'هدف: ' + esc(ex.targets && ex.targets.length ? formatSetsSummary(ex.targets) : faNum(ex.sets) + '×' + faNum(ex.reps)) + ' — برای ثبت، لمس کنید</span>';
@@ -907,6 +964,7 @@ function buildTrackRowHtml(weekKey, prevWeekKey, ex) {
         '<span class="t-head"><strong>' + esc(displayName) + '</strong>' + trophy + '</span>' +
         (ex.hint ? '<span class="prev-hint">' + esc(ex.hint) + '</span>' : '') +
         (ex.note ? '<span class="prev-hint">' + icon('bulb') + ' ' + esc(ex.note) + '</span>' : '') +
+        restHint +
         (renamedHint ? '<span class="prev-hint">' + esc(renamedHint) + '</span>' : '') +
         '<span class="prev-hint">' + esc(prevHint) + '</span>' +
         chip +
@@ -923,6 +981,9 @@ function buildTrackExpandedHtml(weekKey, prevWeekKey, ex, trophy, stale) {
   var displayName = logExerciseName(rec, ex);
   var renamedHint = rec.name && ex.name && rec.name.trim() !== ex.name.trim()
     ? 'نام فعلی در برنامه: ' + ex.name
+    : '';
+  var restHint = ex.rest
+    ? '<span class="prev-hint">' + icon('clock') + ' استراحت بین ست: ' + esc(formatRest(ex.rest)) + '</span>'
     : '';
   var prW = getPersonalRecord(ex.id, 'w', weekKey);
   var prR = getPersonalRecord(ex.id, 'r', weekKey);
@@ -959,6 +1020,7 @@ function buildTrackExpandedHtml(weekKey, prevWeekKey, ex, trophy, stale) {
         '</div>' +
         (ex.hint ? '<span class="prev-hint">' + esc(ex.hint) + '</span>' : '') +
         (ex.note ? '<span class="prev-hint">' + icon('bulb') + ' ' + esc(ex.note) + '</span>' : '') +
+        restHint +
         (renamedHint ? '<span class="prev-hint">' + esc(renamedHint) + '</span>' : '') +
       '</header>' +
       '<div class="quick-row">' +
@@ -1272,6 +1334,7 @@ function readExerciseForm(row) {
     sets: Math.max(1, Math.round(num($('[data-field="sets"]', row).value) || 3)),
     reps: Math.max(1, Math.round(num($('[data-field="reps"]', row).value) || 10)),
     targets: rawTargets ? parseQuickSets(rawTargets) : [],
+    rest: parseRestText($('[data-field="rest"]', row).value),
     note: $('[data-field="note"]', row).value.trim()
   };
 }
@@ -1294,8 +1357,14 @@ function saveExercise(dayId, exerciseId) {
     showToast('فرمت هدف ست‌به‌ست درست نیست. مثلاً 8/8/6 یا 3×8@40', 'error');
     return;
   }
+  if (data.rest === null) {
+    $('[data-field="rest"]', row).focus();
+    showToast('زمان استراحت را مثلاً 90 (ثانیه) یا 2:30 وارد کنید.', 'error');
+    return;
+  }
   if (data.name !== ex.name) stampLogLabels(exerciseId, ex.name, day.name);
   ex.name = data.name;
+  ex.rest = data.rest;
   ex.targets = data.targets.length ? data.targets : null;
   ex.sets = ex.targets ? ex.targets.length : data.sets;
   ex.reps = ex.targets ? ex.targets[0].r : data.reps;

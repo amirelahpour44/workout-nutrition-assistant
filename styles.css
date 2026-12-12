@@ -561,6 +561,19 @@ input[type="number"] {
   color: var(--muted);
 }
 
+.ex-rest {
+  display: block;
+  margin-top: 2px;
+  color: var(--accent-2, var(--muted));
+}
+
+.ex-rest svg {
+  width: 12px;
+  height: 12px;
+  vertical-align: -2px;
+  margin-inline-end: 3px;
+}
+
 .ex-note {
   display: flex;
   align-items: center;
