@@ -389,15 +389,6 @@ function nextDayName() {
   return 'روز جدید';
 }
 
-function removeExercisesFromLogs(exerciseIds) {
-  Object.keys(state.logs).forEach(function (weekKey) {
-    var week = state.logs[weekKey];
-    exerciseIds.forEach(function (id) {
-      delete week[id];
-    });
-  });
-}
-
 function dayNoteKey(dayId) {
   return DAY_NOTE_PREFIX + dayId;
 }
@@ -413,6 +404,14 @@ var MAX_TRACK_SETS = 12;
 
 function normalizeLogRec(rec) {
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return { sets: [] };
+  var meta = {};
+  if (typeof rec.name === 'string' && rec.name.trim()) meta.name = rec.name.trim().slice(0, 120);
+  if (typeof rec.day === 'string' && rec.day.trim()) meta.day = rec.day.trim().slice(0, 80);
+  function withMeta(out) {
+    if (meta.name) out.name = meta.name;
+    if (meta.day) out.day = meta.day;
+    return out;
+  }
   if (Array.isArray(rec.sets)) {
     var clean = [];
     rec.sets.forEach(function (set) {
@@ -422,16 +421,16 @@ function normalizeLogRec(rec) {
       if (r === '' && w === '') return;
       clean.push({ w: w, r: r });
     });
-    return { sets: clean.slice(0, MAX_TRACK_SETS) };
+    return withMeta({ sets: clean.slice(0, MAX_TRACK_SETS) });
   }
   var lw = num(rec.w);
   var lr = num(rec.r);
   var ls = num(rec.s);
-  if (lw == null && lr == null && ls == null) return { sets: [] };
+  if (lw == null && lr == null && ls == null) return withMeta({ sets: [] });
   var count = ls != null ? Math.min(MAX_TRACK_SETS, Math.max(1, Math.round(ls))) : 1;
   var sets = [];
   for (var i = 0; i < count; i++) sets.push({ w: lw == null ? '' : lw, r: lr == null ? '' : lr });
-  return { sets: sets };
+  return withMeta({ sets: sets });
 }
 
 function logSets(rec) {
@@ -463,16 +462,66 @@ function normalizeLogs(logs) {
   return logs;
 }
 
-function findExercise(exerciseId) {
+function findExerciseMeta(exerciseId) {
   var found = null;
   state.plan.days.some(function (day) {
     var ex = day.exercises.find(function (e) {
       return e.id === exerciseId;
     });
-    if (ex) found = ex;
+    if (ex) found = { ex: ex, day: day };
     return !!ex;
   });
   return found;
+}
+
+function findExercise(exerciseId) {
+  var meta = findExerciseMeta(exerciseId);
+  return meta ? meta.ex : null;
+}
+
+function logExerciseName(rec, ex) {
+  if (rec && typeof rec.name === 'string' && rec.name.trim()) return rec.name.trim();
+  return (ex && ex.name) || 'تمرین بدون نام';
+}
+
+function stampLogLabels(exerciseId, name, dayName) {
+  var changed = false;
+  Object.keys(state.logs).forEach(function (weekKey) {
+    var rec = (state.logs[weekKey] || {})[exerciseId];
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+    if (!rec.name && name) {
+      rec.name = String(name).trim().slice(0, 120);
+      changed = true;
+    }
+    if (!rec.day && dayName) {
+      rec.day = String(dayName).trim().slice(0, 80);
+      changed = true;
+    }
+  });
+  return changed;
+}
+
+function backfillLogLabels() {
+  var changed = false;
+  Object.keys(state.logs).forEach(function (weekKey) {
+    var week = state.logs[weekKey] || {};
+    Object.keys(week).forEach(function (key) {
+      if (key.indexOf(DAY_NOTE_PREFIX) === 0) return;
+      var rec = week[key];
+      if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+      var meta = findExerciseMeta(key);
+      if (!meta) return;
+      if (!rec.name) {
+        rec.name = String(meta.ex.name || '').trim().slice(0, 120);
+        changed = true;
+      }
+      if (!rec.day) {
+        rec.day = String(meta.day.name || '').trim().slice(0, 80);
+        changed = true;
+      }
+    });
+  });
+  return changed;
 }
 
 function formatWeightList(sets) {
@@ -704,6 +753,49 @@ function buildExerciseEditHtml(dayId, ex) {
   );
 }
 
+function weekOrphanLogs(weekKey) {
+  var week = state.logs[weekKey] || {};
+  var orphans = [];
+  Object.keys(week).forEach(function (key) {
+    if (key.indexOf(DAY_NOTE_PREFIX) === 0) return;
+    if (findExercise(key)) return;
+    var rec = week[key];
+    if (!logSets(rec).length) return;
+    orphans.push({ id: key, rec: rec });
+  });
+  return orphans;
+}
+
+function orphanExercise(entry) {
+  var sets = logSets(entry.rec);
+  var first = sets[0] || {};
+  return {
+    id: entry.id,
+    name: logExerciseName(entry.rec, { name: 'تمرین حذف‌شده' }),
+    sets: Math.max(1, sets.length),
+    reps: num(first.r) != null ? num(first.r) : 10,
+    targets: null,
+    note: '',
+    hint: 'از برنامه قبلی' + (entry.rec.day ? ' • ' + entry.rec.day : '')
+  };
+}
+
+function buildHistoryCardHtml(weekKey, prevWeekKey, orphans) {
+  var rows = orphans.map(function (entry) {
+    return buildTrackRowHtml(weekKey, prevWeekKey, orphanExercise(entry));
+  }).join('');
+  return (
+    '<article class="card day-card history-card" style="--day-color:var(--border-strong)">' +
+      '<header class="day-head">' +
+        '<span class="day-chip">برنامه‌های قبلی</span>' +
+        '<span class="meal-sum">' + faNum(orphans.length) + ' ثبت</span>' +
+      '</header>' +
+      '<p class="prev-hint history-note">این حرکت‌ها دیگر در برنامه فعلی نیستند و با عنوان زمان ثبت‌شان نمایش داده می‌شوند.</p>' +
+      '<div class="stack" style="gap:10px">' + rows + '</div>' +
+    '</article>'
+  );
+}
+
 function renderTracker() {
   var info = weekInfoAt(state.weekOffset);
   var prevInfo = weekInfoAt(state.weekOffset - 1);
@@ -711,17 +803,21 @@ function renderTracker() {
   $('#week-range').textContent = info.range;
   $('#btn-current-week').hidden = state.weekOffset === 0;
 
+  var orphans = weekOrphanLogs(info.key);
   var hasExercises = state.plan.days.some(function (day) {
     return day.exercises.length > 0;
   });
   var chips = $('#tracker-day-chips');
   var wrap = $('#tracker-days');
-  $('#tracker-empty').hidden = hasExercises;
+  $('#tracker-empty').hidden = hasExercises || orphans.length > 0;
 
   if (!hasExercises) {
     chips.hidden = true;
-    wrap.hidden = true;
+    wrap.hidden = orphans.length === 0;
     wrap.innerHTML = '';
+    if (orphans.length) {
+      wrap.insertAdjacentHTML('beforeend', buildHistoryCardHtml(info.key, prevInfo.key, orphans));
+    }
     return;
   }
 
@@ -754,20 +850,23 @@ function renderTracker() {
         buildDaySummaryHtml(info.key, day) +
       '</article>'
     );
-    return;
+  } else {
+    var rows = day.exercises.map(function (ex) {
+      return buildTrackRowHtml(info.key, prevInfo.key, ex);
+    }).join('');
+    wrap.insertAdjacentHTML(
+      'beforeend',
+      '<article class="card day-card" style="--day-color:' + esc(color) + '">' +
+        head +
+        '<div class="stack" style="gap:10px">' + rows + '</div>' +
+        buildDaySummaryHtml(info.key, day) +
+      '</article>'
+    );
   }
 
-  var rows = day.exercises.map(function (ex) {
-    return buildTrackRowHtml(info.key, prevInfo.key, ex);
-  }).join('');
-  wrap.insertAdjacentHTML(
-    'beforeend',
-    '<article class="card day-card" style="--day-color:' + esc(color) + '">' +
-      head +
-      '<div class="stack" style="gap:10px">' + rows + '</div>' +
-      buildDaySummaryHtml(info.key, day) +
-    '</article>'
-  );
+  if (orphans.length) {
+    wrap.insertAdjacentHTML('beforeend', buildHistoryCardHtml(info.key, prevInfo.key, orphans));
+  }
 }
 
 function buildDaySummaryHtml(weekKey, day) {
@@ -795,14 +894,20 @@ function buildTrackRowHtml(weekKey, prevWeekKey, ex) {
   if (state.ui.expandedTrackExId === ex.id) {
     return buildTrackExpandedHtml(weekKey, prevWeekKey, ex, trophy, stale);
   }
+  var displayName = logExerciseName(rec, ex);
+  var renamedHint = rec.name && ex.name && rec.name.trim() !== ex.name.trim()
+    ? 'نام فعلی در برنامه: ' + ex.name
+    : '';
   var chip = sets.length
     ? '<span class="sets-chip">' + icon('layers') + esc(formatSetsSummary(sets)) + '</span>'
     : '<span class="sets-chip is-target">' + icon('layers') + 'هدف: ' + esc(ex.targets && ex.targets.length ? formatSetsSummary(ex.targets) : faNum(ex.sets) + '×' + faNum(ex.reps)) + ' — برای ثبت، لمس کنید</span>';
   return (
     '<div class="track-row' + (stale ? ' is-stale' : '') + '" data-ex-row="' + esc(ex.id) + '">' +
       '<button type="button" class="t-main" data-action="toggle-track-set" data-ex="' + esc(ex.id) + '">' +
-        '<span class="t-head"><strong>' + esc(ex.name) + '</strong>' + trophy + '</span>' +
+        '<span class="t-head"><strong>' + esc(displayName) + '</strong>' + trophy + '</span>' +
+        (ex.hint ? '<span class="prev-hint">' + esc(ex.hint) + '</span>' : '') +
         (ex.note ? '<span class="prev-hint">' + icon('bulb') + ' ' + esc(ex.note) + '</span>' : '') +
+        (renamedHint ? '<span class="prev-hint">' + esc(renamedHint) + '</span>' : '') +
         '<span class="prev-hint">' + esc(prevHint) + '</span>' +
         chip +
       '</button>' +
@@ -815,6 +920,10 @@ function buildTrackExpandedHtml(weekKey, prevWeekKey, ex, trophy, stale) {
   var rec = (state.logs[weekKey] || {})[ex.id] || {};
   var sets = logSets(rec);
   var prevSets = logSets((state.logs[prevWeekKey] || {})[ex.id]);
+  var displayName = logExerciseName(rec, ex);
+  var renamedHint = rec.name && ex.name && rec.name.trim() !== ex.name.trim()
+    ? 'نام فعلی در برنامه: ' + ex.name
+    : '';
   var prW = getPersonalRecord(ex.id, 'w', weekKey);
   var prR = getPersonalRecord(ex.id, 'r', weekKey);
   var targetCount = Math.round(num(ex.sets) || 3) || 3;
@@ -845,10 +954,12 @@ function buildTrackExpandedHtml(weekKey, prevWeekKey, ex, trophy, stale) {
     '<div class="track-row is-expanded' + (stale ? ' is-stale' : '') + '" data-ex-row="' + esc(ex.id) + '">' +
       '<header class="t-info">' +
         '<div class="t-line">' +
-          '<span class="t-head"><strong>' + esc(ex.name) + '</strong>' + trophy + '</span>' +
-          '<button type="button" class="icon-btn t-collapse" data-action="toggle-track-set" data-ex="' + esc(ex.id) + '" title="بستن" aria-label="بستن ویرایش ست‌های ' + esc(ex.name) + '">' + icon('up') + '</button>' +
+          '<span class="t-head"><strong>' + esc(displayName) + '</strong>' + trophy + '</span>' +
+          '<button type="button" class="icon-btn t-collapse" data-action="toggle-track-set" data-ex="' + esc(ex.id) + '" title="بستن" aria-label="بستن ویرایش ست‌های ' + esc(displayName) + '">' + icon('up') + '</button>' +
         '</div>' +
+        (ex.hint ? '<span class="prev-hint">' + esc(ex.hint) + '</span>' : '') +
         (ex.note ? '<span class="prev-hint">' + icon('bulb') + ' ' + esc(ex.note) + '</span>' : '') +
+        (renamedHint ? '<span class="prev-hint">' + esc(renamedHint) + '</span>' : '') +
       '</header>' +
       '<div class="quick-row">' +
         '<label class="field quick-field">ثبت سریع ست‌ها' +
@@ -1108,24 +1219,20 @@ function deleteDay(dayId) {
   if (!day) return;
   askConfirm({
     title: 'حذف روز',
-    message: 'روز «' + day.name + '» همراه با همه تمرین‌هایش حذف شود؟ این عمل بازگشت‌پذیر نیست.',
+    message: 'روز «' + day.name + '» همراه با همه تمرین‌هایش از برنامه حذف شود؟ سابقه‌ی حرکات حفظ می‌شود و در «برنامه‌های قبلی» نمایش داده می‌شود.',
     okLabel: 'حذف روز',
     onOk: function () {
-      var ids = day.exercises.map(function (ex) {
-        return ex.id;
-      });
       state.plan.days = state.plan.days.filter(function (d) {
         return d.id !== dayId;
       });
-      removeExercisesFromLogs(ids);
-      removeDayNotesFromLogs(dayId);
       if (state.ui.selectedPlanDayId === dayId) state.ui.selectedPlanDayId = null;
       if (state.ui.selectedTrackerDayId === dayId) state.ui.selectedTrackerDayId = null;
+      removeDayNotesFromLogs(dayId);
       persistPlan();
       persistLogs();
       resetUiEditing();
       renderAll();
-      showToast('روز حذف شد.', 'success');
+      showToast('روز از برنامه حذف شد؛ سابقه‌ی آن حفظ شد.', 'success');
     }
   });
 }
@@ -1187,6 +1294,7 @@ function saveExercise(dayId, exerciseId) {
     showToast('فرمت هدف ست‌به‌ست درست نیست. مثلاً 8/8/6 یا 3×8@40', 'error');
     return;
   }
+  if (data.name !== ex.name) stampLogLabels(exerciseId, ex.name, day.name);
   ex.name = data.name;
   ex.targets = data.targets.length ? data.targets : null;
   ex.sets = ex.targets ? ex.targets.length : data.sets;
@@ -1219,18 +1327,16 @@ function deleteExercise(dayId, exerciseId) {
   if (!ex) return;
   askConfirm({
     title: 'حذف تمرین',
-    message: 'تمرین «' + ex.name + '» حذف شود؟ رکوردهای ثبت‌شده آن هم پاک می‌شود.',
+    message: 'تمرین «' + ex.name + '» از برنامه حذف شود؟ سابقه‌ی ثبت‌شده‌ی آن حفظ می‌شود و در «برنامه‌های قبلی» نمایش داده می‌شود.',
     okLabel: 'حذف تمرین',
     onOk: function () {
       day.exercises = day.exercises.filter(function (e) {
         return e.id !== exerciseId;
       });
-      removeExercisesFromLogs([exerciseId]);
       persistPlan();
-      persistLogs();
       resetUiEditing();
       renderAll();
-      showToast('تمرین حذف شد.', 'success');
+      showToast('تمرین از برنامه حذف شد؛ سابقه‌ی آن حفظ شد.', 'success');
     }
   });
 }
@@ -1255,6 +1361,13 @@ function ensureTrackRec(weekKey, exerciseId) {
   var rec = state.logs[weekKey][exerciseId];
   if (!rec || typeof rec !== 'object' || Array.isArray(rec)) rec = { sets: [] };
   if (!Array.isArray(rec.sets)) rec = normalizeLogRec(rec);
+  if (!rec.name) {
+    var meta = findExerciseMeta(exerciseId);
+    if (meta) {
+      rec.name = meta.ex.name;
+      rec.day = meta.day.name;
+    }
+  }
   state.logs[weekKey][exerciseId] = rec;
   return rec;
 }
@@ -1670,6 +1783,7 @@ function restoreBackup(file) {
           state.logs = normalizeLogs(valid[KEYS.logs]);
           persistLogs();
         }
+        backfillLogLabels();
         resetUiEditing();
         state.weekOffset = 0;
         renderAll();
@@ -1762,6 +1876,7 @@ function loadData(seedIfMissing) {
   } catch (err) {
     state.logs = {};
   }
+  if (backfillLogLabels()) persistLogs();
 }
 
 function bindEvents() {
@@ -1787,9 +1902,15 @@ function bindEvents() {
     var day = findDay(input.dataset.id);
     if (!day) return;
     var name = input.value.trim();
+    if (name && name !== day.name) {
+      day.exercises.forEach(function (ex) {
+        stampLogLabels(ex.id, ex.name, day.name);
+      });
+    }
     day.name = name || day.name;
     input.value = day.name;
     persistPlan();
+    persistLogs();
     ['#plan-day-chips', '#tracker-day-chips'].forEach(function (sel) {
       var chip = $(sel + ' .chip-btn[data-id="' + day.id + '"]');
       if (chip) chip.textContent = day.name;

@@ -473,6 +473,19 @@ input[type="number"] {
   border: 1px solid var(--border);
 }
 
+.history-card {
+  border-style: dashed;
+}
+
+.history-card::before {
+  opacity: 0.4;
+}
+
+.history-note {
+  margin: 0 0 10px;
+  line-height: 1.7;
+}
+
 .day-name-input {
   flex: 1;
   min-width: 150px;

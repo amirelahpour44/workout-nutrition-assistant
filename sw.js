@@ -1,4 +1,4 @@
-const CACHE_NAME = 'workout-nutrition-v5';
+const CACHE_NAME = 'workout-nutrition-v6';
 const ASSETS = [
   './',
   './index.html',
